@@ -1,0 +1,14 @@
+{
+    "enabled": true,
+    "interval": 600,
+    "interface": "pppoe-wan",
+    "access_key_id": "YOUR_ACCESS_KEY_ID",
+    "access_key_secret": "YOUR_ACCESS_KEY_SECRET",
+    "endpoint": "alidns.cn-hangzhou.aliyuncs.com",
+    "domain": "example.com",
+    "rr": "@",
+    "line": "default",
+    "ttl": 600,
+    "ipv4_enabled": true,
+    "ipv6_enabled": true
+}
