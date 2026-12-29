@@ -1,0 +1,87 @@
+
+name: Build and Release
+
+on:
+    release:
+        types: [published]
+
+permissions:
+    contents: write
+
+jobs:
+    build:
+        name: Build OpenWrt ARM64
+        runs-on: ubuntu-latest
+
+        steps:
+            # 拉取当前 Release 对应的代码
+            - name: Checkout
+              uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            # 根据 go.mod 安装 Go
+            - name: Setup Go
+              uses: actions/setup-go@v5
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            # 执行单元测试
+            - name: Test
+              run: go test ./...
+
+            # 编译 ARM64
+            - name: Build
+              env:
+                  VERSION: ${{ github.event.release.tag_name }}
+                  COMMIT: ${{ github.sha }}
+                  BUILD_DATE: ${{ github.event.release.published_at }}
+              run: |
+                  VERSION="${VERSION#v}" \
+                  COMMIT="$COMMIT" \
+                  BUILD_DATE="$BUILD_DATE" \
+                  ./build.sh arm64
+
+            # 整理发布文件
+            - name: Package
+              env:
+                  TAG_NAME: ${{ github.event.release.tag_name }}
+              run: |
+                  VERSION="${TAG_NAME#v}"
+                  PACKAGE="aliyun-ddns-openwrt-aarch64-v${VERSION}"
+
+                  mkdir -p "dist/${PACKAGE}/build"
+                  mkdir -p "dist/${PACKAGE}/files"
+
+                  cp build/aliyun-ddns "dist/${PACKAGE}/build/"
+                  cp files/aliyun-ddns.json "dist/${PACKAGE}/files/"
+                  cp files/aliyun-ddns.init "dist/${PACKAGE}/files/"
+                  cp README.md install.sh "dist/${PACKAGE}/"
+
+                  # 同时提供独立二进制
+                  cp build/aliyun-ddns "dist/${PACKAGE}"
+
+                  cd dist
+
+                  tar -czf "${PACKAGE}.tar.gz" "${PACKAGE}"
+                  zip -qr "${PACKAGE}.zip" "${PACKAGE}"
+
+                  cp "${PACKAGE}/build/aliyun-ddns" \
+                      "${PACKAGE}-binary"
+
+                  sha256sum \
+                      "${PACKAGE}.tar.gz" \
+                      "${PACKAGE}.zip" \
+                      "${PACKAGE}-binary" \
+                      > SHA256SUMS
+
+            # 上传到 GitHub Release
+            - name: Upload Release Assets
+              uses: softprops/action-gh-release@v2
+              with:
+                  files: |
+                      dist/*.tar.gz
+                      dist/*.zip
+                      dist/*-binary
+                      dist/SHA256SUMS
