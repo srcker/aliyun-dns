@@ -1,4 +1,3 @@
-
 name: Build and Release
 
 on:
@@ -10,78 +9,102 @@ permissions:
 
 jobs:
     build:
-        name: Build OpenWrt ARM64
+        name: Build ${{ matrix.target }}
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                target:
+                    - linux/386
+                    - linux/amd64
+                    - linux/arm64
+                    - linux/arm/v7
+                    - linux/mips
+                    - linux/mipsle
+                    - linux/mips64
+                    - linux/mips64le
+                    - darwin/amd64
+                    - darwin/arm64
+                    - windows/386
+                    - windows/amd64
+                    - windows/arm64
 
         steps:
-            # 拉取当前 Release 对应的代码
             - name: Checkout
               uses: actions/checkout@v4
-              with:
-                  fetch-depth: 0
 
-            # 根据 go.mod 安装 Go
             - name: Setup Go
               uses: actions/setup-go@v5
               with:
                   go-version-file: go.mod
                   cache: true
 
-            # 执行单元测试
             - name: Test
               run: go test ./...
 
-            # 编译 ARM64
             - name: Build
               env:
-                  VERSION: ${{ github.event.release.tag_name }}
+                  TAG_NAME: ${{ github.event.release.tag_name }}
                   COMMIT: ${{ github.sha }}
                   BUILD_DATE: ${{ github.event.release.published_at }}
+                  TARGET: ${{ matrix.target }}
               run: |
-                  VERSION="${VERSION#v}" \
+                  VERSION="${TAG_NAME#v}" \
                   COMMIT="$COMMIT" \
                   BUILD_DATE="$BUILD_DATE" \
-                  ./build.sh arm64
+                  ./build.sh "$TARGET"
 
-            # 整理发布文件
             - name: Package
               env:
                   TAG_NAME: ${{ github.event.release.tag_name }}
+                  TARGET: ${{ matrix.target }}
               run: |
                   VERSION="${TAG_NAME#v}"
-                  PACKAGE="aliyun-ddns-openwrt-aarch64-v${VERSION}"
-
-                  mkdir -p "dist/${PACKAGE}/build"
-                  mkdir -p "dist/${PACKAGE}/files"
-
-                  cp build/aliyun-ddns "dist/${PACKAGE}/build/"
-                  cp files/aliyun-ddns.json "dist/${PACKAGE}/files/"
-                  cp files/aliyun-ddns.init "dist/${PACKAGE}/files/"
-                  cp README.md install.sh "dist/${PACKAGE}/"
-
-                  # 同时提供独立二进制
-                  cp build/aliyun-ddns "dist/${PACKAGE}"
-
+                  OS="${TARGET%%/*}"
+                  ARCH="${TARGET#*/}"
+                  ARCH="${ARCH//\//-}"
+                  PACKAGE="aliyun-ddns-${OS}-${ARCH}-v${VERSION}"
+                  mkdir -p "dist/${PACKAGE}"
+                  cp build/aliyun-ddns-* "dist/${PACKAGE}/"
+                  cp README.md "dist/${PACKAGE}/"
+                  if [ "$OS" = "linux" ]; then
+                      cp -r files "dist/${PACKAGE}/"
+                      cp install.sh "dist/${PACKAGE}/"
+                  fi
                   cd dist
-
-                  tar -czf "${PACKAGE}.tar.gz" "${PACKAGE}"
                   zip -qr "${PACKAGE}.zip" "${PACKAGE}"
+                  if [ "$OS" = "linux" ]; then
+                      tar -czf "${PACKAGE}.tar.gz" "${PACKAGE}"
+                  fi
+                  sha256sum "${PACKAGE}.zip" > "${PACKAGE}.sha256"
+                  if [ "$OS" = "linux" ]; then
+                      sha256sum "${PACKAGE}.tar.gz" >> "${PACKAGE}.sha256"
+                  fi
 
-                  cp "${PACKAGE}/build/aliyun-ddns" \
-                      "${PACKAGE}-binary"
+            - name: Upload build artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: release-${{ strategy.job-index }}
+                  path: dist/*
+                  if-no-files-found: error
+                  retention-days: 1
 
-                  sha256sum \
-                      "${PACKAGE}.tar.gz" \
-                      "${PACKAGE}.zip" \
-                      "${PACKAGE}-binary" \
-                      > SHA256SUMS
+    release:
+        name: Publish Release Assets
+        needs: build
+        runs-on: ubuntu-latest
+        steps:
+            - name: Download all build artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  path: dist
+                  pattern: release-*
+                  merge-multiple: true
 
-            # 上传到 GitHub Release
             - name: Upload Release Assets
               uses: softprops/action-gh-release@v2
               with:
                   files: |
-                      dist/*.tar.gz
                       dist/*.zip
-                      dist/*-binary
-                      dist/SHA256SUMS
+                      dist/*.tar.gz
+                      dist/*.sha256

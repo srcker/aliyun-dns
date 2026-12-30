@@ -1,6 +1,6 @@
 # Aliyun DDNS for OpenWrt
 
-基于 Go 标准库实现的阿里云 DNS 动态解析服务（V1.1.1），适配 OpenWrt `aarch64_cortex-a53`。支持纯命令行参数运行，也支持 JSON 配置文件；命令行参数优先级高于配置文件。
+基于 Go 标准库实现的阿里云 DNS 动态解析服务。支持 Linux（含 OpenWrt）、macOS 和 Windows；支持纯命令行参数运行，也支持 JSON 配置文件，命令行参数优先级高于配置文件。
 
 ## 功能
 
@@ -8,12 +8,57 @@
 - 支持 `-config` 指定 JSON 配置文件路径。
 - 支持 A / AAAA 记录，可分别启用或关闭。
 - 默认每 600 秒检查一次，启动后立即执行首次同步。
-- 从指定 WAN 网卡直接读取 IPv4；从 `/proc/net/if_inet6` 读取稳定 IPv6。
-- IPv6 过滤临时、ULA、链路本地、tentative、deprecated 和 DAD failed 地址。
+- 从指定网络接口直接读取 IPv4 / IPv6，不调用第三方 IP 查询服务。
+- Linux 从 `/proc/net/if_inet6` 读取 IPv6，并过滤临时、ULA、链路本地、tentative、deprecated 和 DAD failed 地址。
+- macOS / Windows 使用 Go 网络接口 API 读取全局 IPv6；由于系统 API 差异，暂不保证过滤隐私临时 IPv6 地址。
 - 精确匹配 RR、记录类型和解析线路；只更新已有 DNS 记录，不自动创建或删除。
 - IP 未变化时不调用更新 API。
 - procd 守护运行，日志输出到 OpenWrt `logread`。
 - 无 Web 页面、无 HTTP 监听端口、无第三方 Go 依赖。
+
+## 跨平台运行
+
+当前构建目标：
+
+| 系统 | 架构 | 说明 |
+|---|---|---|
+| Linux | 386 / amd64 / arm64 / armv7 / mips / mipsle / mips64 / mips64le | 包含 OpenWrt 目标 |
+| macOS | Intel amd64 / Apple Silicon arm64 | 原生 Mach-O 可执行文件 |
+| Windows | 386 / amd64 / arm64 | 生成 `.exe` 文件 |
+
+手动交叉编译示例：
+
+```sh
+./build.sh darwin/arm64
+./build.sh darwin/amd64
+./build.sh windows/amd64
+./build.sh windows/arm64
+./build.sh linux/amd64
+```
+
+macOS 通常可通过 `ifconfig` 查看接口名称（例如 `en0`）；Windows 可通过 `Get-NetAdapter` 查看接口名称。启动时使用 `-interface` 指定实际联网接口：
+
+```powershell
+.\aliyun-ddns-windows-amd64.exe `
+    -interface="Ethernet" `
+    -access-key-id="YOUR_ACCESS_KEY_ID" `
+    -access-key-secret="YOUR_ACCESS_KEY_SECRET" `
+    -domain="example.com" `
+    -rr="home"
+```
+
+```sh
+./aliyun-ddns-darwin-arm64 \
+    -interface=en0 \
+    -access-key-id=YOUR_ACCESS_KEY_ID \
+    -access-key-secret=YOUR_ACCESS_KEY_SECRET \
+    -domain=example.com \
+    -rr=home
+```
+
+macOS / Windows 运行时需要指定真实网卡名称；默认 `pppoe-wan` 是为 OpenWrt 保留的默认值。Windows 防火墙或网络策略需允许程序访问阿里云 DNS API（HTTPS）。
+
+GitHub Release 发布后，Actions 会自动构建上述目标并上传 ZIP；Linux 同时提供 TAR.GZ。
 
 ## 一、仅使用命令行参数
 
